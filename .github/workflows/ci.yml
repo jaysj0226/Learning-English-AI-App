@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Project checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test lesson progress and pronunciation scores
+        run: |
+          models=app/src/main/java/com/cookandroid/justspeakapp/model
+          tmp=$(mktemp -d)
+          cat > "$tmp/ModelTest.java" <<'JAVA'
+          import com.cookandroid.justspeakapp.model.*;
+          class ModelTest {
+              public static void main(String[] args) {
+                  var progress = new ScenarioProgress("travel", "Travel", 1, 4);
+                  assert progress.getProgressPercent() == 25;
+                  progress.setCompletedLessons(4);
+                  assert progress.getProgressPercent() == 100;
+                  assert new ScenarioProgress("empty", "Empty", 0, 0).getProgressPercent() == 0;
+
+                  var feedback = new PronunciationFeedback();
+                  feedback.setAccuracyScore(60);
+                  feedback.setFluencyScore(80);
+                  feedback.setCompletenessScore(100);
+                  assert feedback.getOverallScore() == 80;
+                  feedback.setOverallScore(95);
+                  assert feedback.getOverallScore() == 95;
+              }
+          }
+          JAVA
+          javac -source 17 -target 17 -d "$tmp" "$models"/{ScenarioProgress,PronunciationFeedback,GrammarError}.java "$tmp/ModelTest.java"
+          java -ea -cp "$tmp" ModelTest
